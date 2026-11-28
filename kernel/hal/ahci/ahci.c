@@ -9,6 +9,10 @@
 #define AHCI_ABAR_INDEX 5
 #define AHCI_HBA_LENGTH 0x1100ULL
 #define AHCI_GHC_AE (1U << 31)
+#define AHCI_CAP2_BOH (1U << 0)
+#define AHCI_BOHC_BOS (1U << 0)
+#define AHCI_BOHC_OOS (1U << 1)
+#define AHCI_BOHC_BB (1U << 4)
 #define PCI_COMMAND 0x04
 #define PCI_COMMAND_MEMORY_SPACE (1U << 1)
 #define PCI_COMMAND_BUS_MASTER (1U << 2)
@@ -30,7 +34,8 @@
 #define AHCI_TFD_BSY (1U << 7)
 #define AHCI_TFD_DRQ (1U << 3)
 #define AHCI_TFD_ERR (1U << 0)
-#define AHCI_SSTS_PRESENT_ACTIVE 0x103U
+#define AHCI_SSTS_DET_MASK 0x0FU
+#define AHCI_SSTS_DET_PRESENT 0x03U
 #define AHCI_TIMEOUT 10000000U
 #define ATA_CMD_IDENTIFY 0xEC
 #define ATA_CMD_READ_DMA_EXT 0x25
@@ -245,6 +250,31 @@ static int port_is_valid(const pci_bar_t *bar)
         bar->base <= ~0ULL - AHCI_HBA_LENGTH;
 }
 
+/** Request ownership of an AHCI controller from firmware.
+ * @param hba Mapped AHCI host controller registers.
+ * @return Nonzero if handoff is unnecessary or completed successfully.
+ * @copyright See LICENSE.md.
+ * @date 2026-11-28
+ */
+static int firmware_handoff(volatile ahci_hba_mem_t *hba)
+{
+    volatile uint32_t *cap2 =
+        (volatile uint32_t *)((volatile uint8_t *)hba + 0x24U);
+    volatile uint32_t *bohc =
+        (volatile uint32_t *)((volatile uint8_t *)hba + 0x28U);
+
+    if ((*cap2 & AHCI_CAP2_BOH) == 0)
+        return 1;
+
+    *bohc |= AHCI_BOHC_OOS;
+    for (uint32_t wait = 0; wait < AHCI_TIMEOUT; ++wait) {
+        if ((*bohc & (AHCI_BOHC_BOS | AHCI_BOHC_BB)) == 0)
+            return 1;
+    }
+
+    return 0;
+}
+
 /** Stop, allocate DMA state, identify, and register a connected SATA port. 
  * @param hba Mapped HBA. 
  * @param index Port number. 
@@ -266,7 +296,8 @@ static void initialize_port(volatile ahci_hba_mem_t *hba, uint32_t index)
     uint8_t identify[BLKDEV_SECTOR_SIZE];
     uint64_t capacity;
 
-    if (cmd == 0 || ssts == 0 || ie == 0 || (*ssts & 0x103U) != AHCI_SSTS_PRESENT_ACTIVE)
+    if (cmd == 0 || ssts == 0 || ie == 0 ||
+        (*ssts & AHCI_SSTS_DET_MASK) != AHCI_SSTS_DET_PRESENT)
         return;
     
     *ie = 0;
@@ -301,7 +332,8 @@ static void initialize_port(volatile ahci_hba_mem_t *hba, uint32_t index)
     *cmd |= AHCI_PORT_CMD_FRE | AHCI_PORT_CMD_ST;
 
     if (issue_command(context, ATA_CMD_IDENTIFY, 0, 1, 0, identify) != 0) {
-        printf("[AHCI] Port %u identify failed\n", index);
+        printf("[AHCI] Port %u identify failed: TFD=%x CI=%x IS=%x SERR=%x\n",
+               index, port->tfd, port->ci, port->is, port->serr);
         dma_free_pages(&context->dma);
 
         *cmd &= ~(AHCI_PORT_CMD_ST | AHCI_PORT_CMD_FRE);
@@ -369,6 +401,11 @@ static void probe_controller(pci_device_t *device)
 
     if (hba == 0) {
         printf("[AHCI] ABAR mapping failed\n");
+        return;
+    }
+
+    if (!firmware_handoff(hba)) {
+        printf("[AHCI] Firmware handoff timed out\n");
         return;
     }
 

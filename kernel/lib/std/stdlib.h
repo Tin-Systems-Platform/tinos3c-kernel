@@ -15,7 +15,7 @@ typedef struct Block {
     uint64_t reserved;   // Keep headers 16-byte sized on x86_64
 } Block;
 
-#define POOL_SIZE (1024U * 1024U) /* 1 MiB */
+#define POOL_SIZE (16U * 1024U * 1024U) /* 16 MiB; ACPI namespaces can be large. */
 
 void *malloc(size_t size);
 void free(void *ptr);

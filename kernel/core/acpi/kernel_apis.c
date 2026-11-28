@@ -795,17 +795,45 @@ void uacpi_kernel_unlock_spinlock(uacpi_handle handle, uacpi_cpu_flags flags) {
 }
 
 uacpi_status uacpi_kernel_get_rsdp(uacpi_phys_addr *out_rsdp_address) {
-    // Replace 0x12345678 with your actual found physical address of the RSDP
-   uint8_t *bios_mem = (uint8_t*)0xE0000; // Map this to virtual memory if paging is on!
-    
-    for (size_t i = 0; i < 0x20000; i += 16) {
-        if (uacpi_memcmp(&bios_mem[i], "RSD PTR ", 8) == 0) {
-            // Found it! Calculate the physical address
-            *out_rsdp_address = (uacpi_phys_addr)(0xE0000 + i);
-            return UACPI_STATUS_OK;
+    uint8_t *bios_mem = (uint8_t *)(uintptr_t)0xE0000;
+    size_t offset;
+
+    if (out_rsdp_address == NULL)
+        return UACPI_STATUS_INVALID_ARGUMENT;
+
+    for (offset = 0; offset <= 0x20000 - 36; offset += 16) {
+        uint8_t *candidate = &bios_mem[offset];
+        uint8_t checksum = 0;
+        size_t index;
+        size_t length = 20;
+
+        if (uacpi_memcmp(candidate, "RSD PTR ", 8) != 0)
+            continue;
+
+        for (index = 0; index < 20; ++index)
+            checksum = (uint8_t)(checksum + candidate[index]);
+        if (checksum != 0)
+            continue;
+
+        if (candidate[15] >= 2) {
+            length = (size_t)candidate[20] |
+                     ((size_t)candidate[21] << 8) |
+                     ((size_t)candidate[22] << 16) |
+                     ((size_t)candidate[23] << 24);
+            if (length < 36 || length > 0x20000 - offset)
+                continue;
+
+            checksum = 0;
+            for (index = 0; index < length; ++index)
+                checksum = (uint8_t)(checksum + candidate[index]);
+            if (checksum != 0)
+                continue;
         }
+
+        *out_rsdp_address = (uacpi_phys_addr)(0xE0000 + offset);
+        return UACPI_STATUS_OK;
     }
-    
+
     return UACPI_STATUS_NOT_FOUND;
 }
 

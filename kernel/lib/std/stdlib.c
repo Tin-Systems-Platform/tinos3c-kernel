@@ -1,4 +1,13 @@
 #include "stdlib.h"
+#include <core/mm/pmm.h>
+
+#define HEAP_REGION_SIZE (1024U * 1024U)
+#define HEAP_MAX_REGIONS 64U
+
+typedef struct {
+    uintptr_t start;
+    size_t size;
+} heap_region_t;
 
 /*
  * The pool is kept private to this translation unit.  Besides preventing
@@ -12,6 +21,8 @@ static union {
 
 static Block *free_list;
 static int allocator_initialized;
+static heap_region_t heap_regions[HEAP_MAX_REGIONS];
+static size_t heap_region_count;
 
 #define ALLOCATION_ALIGNMENT ((size_t)16U)
 #define SIZE_MAX ((size_t)-1)
@@ -30,12 +41,23 @@ static Block *find_allocated_block(void *pointer)
 {
     Block *block;
     uintptr_t address = (uintptr_t)pointer;
-    uintptr_t pool_start = (uintptr_t)memory_pool.bytes;
-    uintptr_t pool_end = pool_start + POOL_SIZE;
+    size_t index;
+    int in_heap = 0;
 
     if (pointer == NULL || !allocator_initialized ||
-        address < pool_start + sizeof(Block) || address >= pool_end ||
         (address & (ALLOCATION_ALIGNMENT - 1U)) != 0)
+        return NULL;
+
+    for (index = 0; index < heap_region_count; ++index) {
+        uintptr_t region_start = heap_regions[index].start;
+        uintptr_t region_end = region_start + heap_regions[index].size;
+
+        if (address >= region_start + sizeof(Block) && address < region_end) {
+            in_heap = 1;
+            break;
+        }
+    }
+    if (!in_heap)
         return NULL;
 
     for (block = free_list; block != NULL; block = block->next) {
@@ -64,7 +86,46 @@ static void allocator_init(void) {
     free_list->size = POOL_SIZE - sizeof(Block);
     free_list->free = 1;
     free_list->next = NULL;
+    heap_regions[0].start = (uintptr_t)memory_pool.bytes;
+    heap_regions[0].size = POOL_SIZE;
+    heap_region_count = 1;
     allocator_initialized = 1;
+}
+
+/** Add a page-backed heap region after the current regions are exhausted.
+ * @return Nonzero when a region was added, or zero when allocation fails.
+ * @copyright See LICENSE.md.
+ * @date 2026-11-28
+ */
+static int grow_heap(void)
+{
+    uint64_t physical;
+    Block *block;
+    Block *tail;
+    size_t index;
+
+    if (heap_region_count >= HEAP_MAX_REGIONS)
+        return 0;
+
+    physical = pmm_alloc_contiguous(
+        HEAP_REGION_SIZE / PMM_PAGE_SIZE, 1024ULL * 1024ULL * 1024ULL
+    );
+    if (physical == 0)
+        return 0;
+
+    block = (Block *)(uintptr_t)physical;
+    block->size = HEAP_REGION_SIZE - sizeof(Block);
+    block->free = 1;
+    block->next = NULL;
+
+    for (tail = free_list; tail->next != NULL; tail = tail->next)
+        ;
+    tail->next = block;
+
+    index = heap_region_count++;
+    heap_regions[index].start = (uintptr_t)physical;
+    heap_regions[index].size = HEAP_REGION_SIZE;
+    return 1;
 }
 
 static void split_block(Block *block, size_t size) {
@@ -93,7 +154,9 @@ static void coalesce_all(void) {
     Block *current = free_list;
     while (current != NULL) {
         if (current->free) {
-            while (current->next != NULL && current->next->free) {
+            while (current->next != NULL && current->next->free &&
+                   (unsigned char *)(current + 1) + current->size ==
+                       (unsigned char *)current->next) {
                 current->size += sizeof(Block) + current->next->size;
                 current->next = current->next->next;
             }
@@ -116,15 +179,18 @@ void *malloc(size_t size) {
 
     allocator_init();
 
-    for (block = free_list; block != NULL; block = block->next) {
-        if (block->free && block->size >= size) {
-            split_block(block, size);
-            block->free = 0;
-            return (void *)(block + 1);
+    for (;;) {
+        for (block = free_list; block != NULL; block = block->next) {
+            if (block->free && block->size >= size) {
+                split_block(block, size);
+                block->free = 0;
+                return (void *)(block + 1);
+            }
         }
-    }
 
-    return NULL;
+        if (!grow_heap())
+            return NULL;
+    }
 }
 
 /* 

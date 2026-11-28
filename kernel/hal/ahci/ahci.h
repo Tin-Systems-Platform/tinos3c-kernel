@@ -22,6 +22,7 @@ typedef struct {
     uint32_t serr;
     uint32_t sact;
     uint32_t ci;
+    uint8_t reserved[0x44];
 } __attribute__((packed)) ahci_port_t;
 
 typedef struct {

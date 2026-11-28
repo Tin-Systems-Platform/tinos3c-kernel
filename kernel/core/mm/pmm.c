@@ -15,6 +15,7 @@ static uint8_t bitmap[BITMAP_SIZE]
 
 static uint64_t total_pages __attribute__((section(".data.boot")));
 static uint64_t free_pages __attribute__((section(".data.boot")));
+static int pmm_initialized __attribute__((section(".data.boot")));
 
 
 /*
@@ -51,12 +52,14 @@ static int page_used(uint64_t page)
  */
 void pmm_init(void)
 {
+    pmm_initialized = 0;
     printf("[PMM] Initializing Physical Memory Manager...\n");
     for (uint64_t i = 0; i < BITMAP_SIZE; i++)
         bitmap[i] = 0xFF;
 
     total_pages = 0;
     free_pages = 0;
+    pmm_initialized = 1;
     printf("[PMM] Physical Memory Manager initialized.\n");
 }
 
@@ -196,7 +199,7 @@ uint64_t pmm_alloc_contiguous(uint64_t page_count, uint64_t max_address)
     uint64_t run_start = 0;
     uint64_t run_length = 0;
 
-    if (page_count == 0 || page_count > MAX_PAGES ||
+    if (!pmm_initialized || page_count == 0 || page_count > MAX_PAGES ||
         max_address <= PMM_PAGE_SIZE)
         return 0;
 
