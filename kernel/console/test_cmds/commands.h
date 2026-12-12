@@ -7,6 +7,12 @@
  * @date 2026-11-25 */
 void console_cmd_meminfo(void);
 
+/** Print the console command summary.
+ * @return None.
+ * @copyright See LICENSE.md.
+ * @date 2026-12-12 */
+void console_cmd_help(void);
+
 /** Run disk-management helpers for a complete disk command line.
  * @param command Mutable, null-terminated line beginning with "disk".
  * @return None.
@@ -26,5 +32,12 @@ void console_cmd_massstorageinfo(void);
  * @copyright See LICENSE.md.
  * @date 2026-11-25 */
 void console_cmd_disktest(const char *arguments);
+
+/** Dispatch filesystem and block-device convenience commands.
+ * @param command Mutable, null-terminated command line.
+ * @return None; reports command results to the console.
+ * @copyright See LICENSE.md.
+ * @date 2026-12-12 */
+void console_cmd_filesystem(char *command);
 
 #endif

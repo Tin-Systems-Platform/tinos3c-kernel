@@ -29,7 +29,8 @@
 - [X] Power management
 - [X] ACPI integration
 - [ ] Scheduler
-- [ ] Filesystem stuff
+- [X] VFS and FAT32 file/directory read-write support
+- [ ] File removal/rename and additional filesystem types
 
 
 ## Internal

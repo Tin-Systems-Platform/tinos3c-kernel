@@ -44,6 +44,33 @@ struct block_device *blkdev_get(uint32_t index)
     return devices[index];
 }
 
+/** Check whether a device descriptor represents a registered partition.
+ * @param bdev Candidate block device.
+ * @return Nonzero for a registered partition device.
+ * @copyright See LICENSE.md.
+ * @date 2026-12-12
+ */
+int blkdev_is_partition_device(struct block_device *bdev)
+{
+    return blkdev_partition_is_device(bdev);
+}
+
+/** Check whether a device descriptor is present in the block-device registry.
+ * @param bdev Candidate block device.
+ * @return Nonzero when registered.
+ * @copyright See LICENSE.md.
+ * @date 2026-12-12
+ */
+int blkdev_is_registered(struct block_device *bdev)
+{
+    if (bdev == 0)
+        return 0;
+    for (uint32_t i = 0; i < device_count; ++i)
+        if (devices[i] == bdev)
+            return 1;
+    return 0;
+}
+
 /** Return the number of registered devices.
  * @return Registry size.
  * @copyright See LICENSE.md.

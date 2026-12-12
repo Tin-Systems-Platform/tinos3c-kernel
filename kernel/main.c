@@ -15,6 +15,8 @@
 #include <hal/pci/pci.h>
 #include <hal/ahci/ahci.h>
 #include <hal/blkdev/blkdev.h>
+#include <fs/vfs.h>
+#include <fs/fat32/fat32.h>
 
 
 //INTERNAL SYSLIB INCLUDES
@@ -167,6 +169,19 @@ void _main(struct multiboot_info_t *mboot_info, uint32_t mboot_magic) {
 
     ahci_init();
     blkdev_scan_partitions();
+
+    vfs_init();
+    if (fat32_register() == 0) {
+        for (uint32_t i = 0; i < BLKDEV_MAX_DEVICES; ++i) {
+            struct block_device *device = blkdev_get(i);
+            if (device == 0)
+                break;
+            if (vfs_mount_root(device, "fat32") == 0) {
+                printf("VFS: mounted FAT32 root from %s\n", device->name);
+                break;
+            }
+        }
+    }
     //printf("Usable memory: %u MiB\n", total_memory / (1024 * 1024));
 
     console();

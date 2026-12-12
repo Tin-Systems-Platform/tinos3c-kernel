@@ -51,6 +51,22 @@ int blkdev_register(struct block_device *bdev);
  * @date 2026-11-25 */
 struct block_device *blkdev_get(uint32_t index);
 
+/** Check whether a device descriptor represents a registered partition.
+ * @param bdev Candidate block device.
+ * @return Nonzero for a registered partition device.
+ * @copyright See LICENSE.md.
+ * @date 2026-12-12
+ */
+int blkdev_is_partition_device(struct block_device *bdev);
+
+/** Check whether a device descriptor is present in the block-device registry.
+ * @param bdev Candidate block device.
+ * @return Nonzero when registered.
+ * @copyright See LICENSE.md.
+ * @date 2026-12-12
+ */
+int blkdev_is_registered(struct block_device *bdev);
+
 /** Return the number of registered whole disks, excluding partition devices.
  * @return Whole-disk count.
  * @copyright See LICENSE.md.

@@ -2,7 +2,7 @@
 
 ## Executive Summary
 
-This plan describes the work still needed for a functional OS. The repository already has PCI enumeration/driver binding, PCI BAR and MSI capability handling, PCI MMIO mapping, a block-device registry with MBR/GPT partition support, an AHCI driver, and VFS/FAT32 source-file placeholders. The VFS and FAT32 files are empty, so those layers are not implemented yet. Syscalls, process loading, userspace, and the custom language are also not present.
+This plan describes the work still needed for a functional OS. The repository has PCI enumeration/driver binding, PCI BAR and MSI capability handling, PCI MMIO mapping, a block-device registry with MBR/GPT partition support, an AHCI driver, and a VFS with writable FAT32 support. Startup scans block devices and mounts the first valid FAT32 volume as root. Additional filesystem types, file removal/rename, unmounting, syscalls, process loading, userspace, and the custom language are not present.
 
 **Estimated complexity:** Medium-High | **Timeline:** 3-4 months (sequential), 1-2 months (parallel teams)
 
@@ -133,7 +133,7 @@ struct block_device {
 ---
 
 ## Phase 2: Virtual Filesystem (Weeks 4-5)
-**Current state:** `kernel/fs/vfs.c`, `vfs.h`, `namei.c`, `file.c`, `inode.c`, and all files under `kernel/fs/fat32/` are empty. VFS and FAT32 remain to be implemented; the planned interfaces below are proposals, not current APIs.
+**Current state:** The VFS supports normalized absolute and per-context relative paths, `.`/`..`, root and directory mountpoints, file create/read/write/append/truncate/seek, `mkdir`, directory iteration, `stat`, and `chdir`/`getcwd`. FAT32 supports 8.3 and ASCII long names, allocation and cluster-chain updates, and explicit formatting of an unmounted selected volume without creating or changing a partition table. Startup mounts the first valid FAT32 block device as root. Symlinks, unlink/rmdir/rename, unmounting, and additional filesystem types remain unsupported.
 
 ### 2.1 VFS Design
 **Why:** Abstraction layer so multiple filesystems can coexist.
@@ -272,7 +272,7 @@ int vfs_stat(const char *path, struct stat *st);
 - Safe shutdown/fsync
 - Journal support (for ext3/4 - optional)
 
-**For initial phase, support read-only FAT32.** Write support can come later.
+**Current implementation:** FAT32 supports synchronous reads and writes. It has no journaling or crash-atomic updates, so writes and formatting are not power-failure safe.
 
 ---
 
@@ -584,7 +584,7 @@ def run_background(cmd):
 ---
 
 ## Phase 5: Integration & Testing (Weeks 13-16)
-**Current state:** The boot code initializes memory management, PCI, block devices, and AHCI, scans disk partitions, then enters the temporary debug console. It does not mount a filesystem or start userspace, so the end-to-end scenario below is still planned work.
+**Current state:** The boot code initializes memory management, PCI, block devices, and AHCI, scans disk partitions, and mounts the first valid FAT32 device as the VFS root before entering the debug console. The console provides basic filesystem navigation and file I/O, device listing, FAT32 root and directory mounting, and explicitly confirmed formatting. Process management and userspace are not implemented, so the process-launch scenario below remains planned work.
 
 ### 5.1 Full Boot & Integration Test
 
@@ -619,8 +619,8 @@ $ /bin/shell  # Shell or custom language REPL
 1. **pci-enhance** — implemented; review existing PCI support
 2. **diskio-layer** — implemented, including MBR/GPT partition support
 3. **ahci-driver** — implementation exists; review and complete as needed
-4. **vfs-design** + **vfs-core** — not implemented; source files are empty
-5. **fat32-fs** — not implemented; source files are empty
+4. **vfs-design** + **vfs-core** — implemented with mountpoints and per-caller path contexts
+5. **fat32-fs** — implemented with synchronous file/directory writes and explicit formatting
 6. **syscall-iface** — not present
 7. **init-loader** — not present
 8. **userspace-lib** — not present as a separate userspace library; `kernel/lib` is kernel support code
@@ -673,7 +673,7 @@ $ /bin/shell  # Shell or custom language REPL
 ⏭️ **Defer to Phase 2:**
 - NVMe driver (AHCI is enough initially)
 - ext2 filesystem (FAT32 works for testing)
-- File write operations (read-only initially)
+- File removal/rename and additional filesystem types
 - Language optimizations (correctness > speed first)
 
 🎯 **Quick wins for testing:**
@@ -692,11 +692,11 @@ kernel/
 │   ├── blkdev/           # Block-device registry and partition support
 │   └── ahci/             # AHCI driver implementation
 ├── fs/
-│   ├── vfs.h/c           # Empty placeholders; VFS not implemented
-│   ├── namei.c            # Empty placeholder
-│   ├── file.c             # Empty placeholder
-│   ├── inode.c            # Empty placeholder
-│   └── fat32/             # Empty placeholders; FAT32 not implemented
+│   ├── vfs.h/c           # VFS core, mountpoints, and file operations
+│   ├── namei.c            # Path traversal
+│   ├── file.c             # File and directory operations
+│   ├── inode.c            # Inode support
+│   └── fat32/             # FAT32 mount, lookup, file I/O, and formatting
 
 kernel/lib/                # Kernel library, not a userspace libc
 ```
